@@ -19,6 +19,7 @@ import { teamRoutes } from './routes/team'
 import { settingsRoutes } from './routes/settings'
 import { auditRoutes } from './routes/audit'
 import { billingRoutes } from './routes/billing'
+import { superadminRoutes } from './routes/superadmin'
 import { errorHandler } from './lib/errors'
 import { UPLOADS_DIR } from './lib/storage'
 
@@ -70,6 +71,7 @@ app.route('/api/team', teamRoutes)
 app.route('/api/settings', settingsRoutes)
 app.route('/api/audit', auditRoutes)
 app.route('/api/billing', billingRoutes)
+app.route('/api/superadmin', superadminRoutes)
 
 // ─── Health check ─────────────────────────────────────────────────────────────
 app.get('/health', (c) =>

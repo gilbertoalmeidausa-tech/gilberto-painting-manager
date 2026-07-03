@@ -13,6 +13,7 @@ interface AuthUserFull extends AuthUser {
   orgName: string
   planStatus: string
   trialEndsAt: string | null
+  isSuperAdmin?: boolean
 }
 
 interface AuthContextValue {

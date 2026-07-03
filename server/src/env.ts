@@ -14,6 +14,9 @@ const envSchema = z.object({
   APP_URL: z.string().url().default('http://localhost:5173'),
   TRIAL_DAYS: z.coerce.number().int().min(1).default(14),
 
+  // Comma-separated emails with platform-wide admin access (/api/superadmin/*)
+  SUPER_ADMIN_EMAILS: z.string().default(''),
+
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   STRIPE_PUBLISHABLE_KEY: z.string().optional(),

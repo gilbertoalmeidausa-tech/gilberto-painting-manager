@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import {
   LayoutDashboard, Users, FolderKanban, FileText, FileCheck, Receipt,
-  Camera, Settings, CreditCard, UserCircle2, LogOut, Menu,
+  Camera, Settings, CreditCard, UserCircle2, LogOut, Menu, ShieldCheck,
 } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { useAuth } from '../hooks/useAuth'
@@ -89,6 +89,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         {NAV.map((item) => (
           <NavLink key={item.to} item={item} onClick={() => setSidebarOpen(false)} />
         ))}
+        {user?.isSuperAdmin && (
+          <NavLink
+            item={{ label: 'Admin', to: '/admin', icon: ShieldCheck }}
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
       </nav>
 
       {/* User */}

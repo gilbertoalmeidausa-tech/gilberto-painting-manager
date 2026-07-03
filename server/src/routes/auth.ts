@@ -17,6 +17,7 @@ import {
   REFRESH_COOKIE_OPTIONS,
 } from '../lib/auth'
 import { authGuard } from '../middleware/auth'
+import { isSuperAdminEmail } from '../middleware/superadmin'
 import { registerSchema, loginSchema } from '@painting/shared'
 import { generateSlug } from '../lib/slug'
 import { env } from '../env'
@@ -106,6 +107,7 @@ authRoutes.post('/register', zValidator('json', registerSchema), async (c) => {
         orgName: org.name,
         role: 'owner',
         plan: 'free_trial' as const,
+        isSuperAdmin: isSuperAdminEmail(user.email),
       },
     },
   }, 201)
@@ -144,6 +146,11 @@ authRoutes.post('/login', zValidator('json', loginSchema), async (c) => {
 
   const { organization: org } = membership
 
+  // Organization-level block set by the platform admin
+  if (!org.isActive) {
+    return c.json({ error: 'This account has been suspended. Contact support.' }, 403)
+  }
+
   const tokenPayload = {
     sub: user.id,
     orgId: org.id,
@@ -172,6 +179,7 @@ authRoutes.post('/login', zValidator('json', loginSchema), async (c) => {
         orgName: org.name,
         role: membership.role,
         plan: org.plan,
+        isSuperAdmin: isSuperAdminEmail(user.email),
       },
     },
   })
@@ -220,6 +228,13 @@ authRoutes.post('/refresh', async (c) => {
   if (!membership) return c.json({ error: 'Unauthorized' }, 401)
 
   const { organization: org } = membership
+
+  // Organization-level block set by the platform admin
+  if (!org.isActive) {
+    deleteCookie(c, 'refresh_token', { path: '/' })
+    return c.json({ error: 'This account has been suspended. Contact support.' }, 403)
+  }
+
   const tokenPayload = {
     sub: user.id,
     orgId: org.id,
@@ -249,6 +264,7 @@ authRoutes.post('/refresh', async (c) => {
         orgName: org.name,
         role: membership.role,
         plan: org.plan,
+        isSuperAdmin: isSuperAdminEmail(user.email),
       },
     },
   })
@@ -305,6 +321,7 @@ authRoutes.get('/me', authGuard, async (c) => {
       plan: org.plan,
       planStatus: org.planStatus,
       trialEndsAt: org.trialEndsAt,
+      isSuperAdmin: isSuperAdminEmail(user.email),
     },
   })
 })
