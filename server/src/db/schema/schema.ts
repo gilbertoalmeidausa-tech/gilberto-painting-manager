@@ -100,6 +100,8 @@ export const users = pgTable('users', {
   // Stored for refresh token rotation — one active refresh token per user
   refreshToken: text('refresh_token'),
   refreshTokenExpiresAt: timestamp('refresh_token_expires_at'),
+  // Updated on login and on token refresh — powers "last access" in the admin panel
+  lastLoginAt: timestamp('last_login_at'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 })

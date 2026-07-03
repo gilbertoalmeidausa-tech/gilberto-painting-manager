@@ -50,9 +50,16 @@ function NavLink({ item, onClick }: { item: NavItem; onClick?: () => void }) {
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const { user, logout, isTrialing, trialDaysLeft } = useAuth()
+  const { user, logout, isTrialing, trialDaysLeft, isImpersonating, stopImpersonation } = useAuth()
   const router = useRouter()
   const logoUrl = useLogo()
+
+  async function handleStopImpersonation() {
+    await stopImpersonation()
+    // Land on the dashboard: navigating straight to /admin races the admin
+    // page's redirect guard before the restored session state propagates
+    router.navigate({ to: '/dashboard' })
+  }
 
   async function handleLogout() {
     await logout()
@@ -138,6 +145,21 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
       {/* Main area */}
       <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
+        {/* Impersonation banner */}
+        {isImpersonating && (
+          <div className="flex items-center justify-between gap-3 bg-amber-500 px-4 py-2 text-sm text-white">
+            <p className="min-w-0 truncate">
+              <span className="font-semibold">Support mode:</span> viewing as {user?.name} ({user?.orgName})
+            </p>
+            <button
+              onClick={handleStopImpersonation}
+              className="shrink-0 rounded-lg bg-white/20 px-3 py-1 text-xs font-semibold hover:bg-white/30"
+            >
+              Exit
+            </button>
+          </div>
+        )}
+
         {/* Mobile top bar */}
         <header className="flex md:hidden items-center gap-3 border-b border-gray-200 bg-white px-4 py-3">
           <button onClick={() => setSidebarOpen(true)} className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100">

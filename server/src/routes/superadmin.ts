@@ -18,7 +18,7 @@ import {
 import { authGuard } from '../middleware/auth'
 import { superAdminGuard } from '../middleware/superadmin'
 import { createAuditLog } from '../lib/audit'
-import { hashPassword } from '../lib/auth'
+import { hashPassword, signAccessToken } from '../lib/auth'
 import { HttpError } from '../lib/errors'
 
 const superadminRoutes = new Hono()
@@ -186,6 +186,7 @@ superadminRoutes.get('/organizations', zValidator('query', listQuerySchema), asy
             name: owner.user.name,
             email: owner.user.email,
             isActive: owner.isActive,
+            lastLoginAt: owner.user.lastLoginAt,
           }
         : null,
       company: setting
@@ -260,6 +261,62 @@ superadminRoutes.patch(
     return c.json({ data: { id: updated.id, isActive: updated.isActive } })
   },
 )
+
+// ─── Impersonate an organization's owner (support access) ────────────────────
+
+superadminRoutes.post('/organizations/:orgId/impersonate', async (c) => {
+  const adminUserId = c.get('userId' as never) as string
+  const { orgId } = c.req.param()
+
+  const org = await db.query.organizations.findFirst({
+    where: eq(organizations.id, orgId),
+  })
+  if (!org) throw new HttpError(404, 'Organization not found')
+
+  const owner = await db.query.organizationMembers.findFirst({
+    where: and(
+      eq(organizationMembers.organizationId, orgId),
+      eq(organizationMembers.role, 'owner'),
+    ),
+    with: { user: true },
+  })
+  if (!owner) throw new HttpError(404, 'Organization has no owner')
+
+  // 15-minute access token only — no refresh token, so the support session
+  // expires on its own and never displaces the owner's real session.
+  const accessToken = await signAccessToken({
+    sub: owner.user.id,
+    orgId: org.id,
+    role: 'owner',
+    plan: org.plan,
+  })
+
+  await createAuditLog({
+    orgId,
+    userId: adminUserId,
+    action: 'superadmin.impersonation.started',
+    resourceType: 'organization',
+    resourceId: orgId,
+    after: { impersonatedUserId: owner.user.id, impersonatedEmail: owner.user.email },
+  })
+
+  return c.json({
+    data: {
+      accessToken,
+      user: {
+        id: owner.user.id,
+        name: owner.user.name,
+        email: owner.user.email,
+        orgId: org.id,
+        orgName: org.name,
+        role: 'owner' as const,
+        plan: org.plan,
+        planStatus: org.planStatus,
+        trialEndsAt: org.trialEndsAt,
+      },
+    },
+  })
+})
 
 // ─── Reset a user's password (temporary password) ────────────────────────────
 

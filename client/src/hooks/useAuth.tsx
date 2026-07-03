@@ -8,6 +8,7 @@ import {
 } from 'react'
 import type { AuthUser, Plan } from '@painting/shared'
 import { login, register, logout, refreshSession } from '../lib/auth'
+import { getAccessToken, setAccessToken } from '../lib/api'
 
 interface AuthUserFull extends AuthUser {
   orgName: string
@@ -26,6 +27,9 @@ interface AuthContextValue {
   plan: Plan | null
   isTrialing: boolean
   trialDaysLeft: number | null
+  isImpersonating: boolean
+  impersonate: (session: { accessToken: string; user: AuthUserFull }) => void
+  stopImpersonation: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -33,6 +37,9 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUserFull | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  // Saved admin session while impersonating a customer (in-memory only —
+  // a page reload falls back to the admin's refresh cookie)
+  const [adminSession, setAdminSession] = useState<{ token: string; user: AuthUserFull } | null>(null)
 
   // On mount, attempt to restore session via refresh token (httpOnly cookie)
   useEffect(() => {
@@ -47,6 +54,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handle = async () => {
       const data = await refreshSession()
+      // Refresh restores the real (admin) session, so any impersonation ended
+      setAdminSession(null)
       if (!data) {
         setUser(null)
       } else {
@@ -73,6 +82,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const handleLogout = useCallback(async () => {
     await logout()
     setUser(null)
+    setAdminSession(null)
+  }, [])
+
+  const impersonate = useCallback((session: { accessToken: string; user: AuthUserFull }) => {
+    const currentToken = getAccessToken()
+    setUser((currentUser) => {
+      if (currentToken && currentUser) {
+        setAdminSession({ token: currentToken, user: currentUser })
+      }
+      return session.user
+    })
+    setAccessToken(session.accessToken)
+  }, [])
+
+  const stopImpersonation = useCallback(async () => {
+    setAdminSession(null)
+    // The refresh cookie still belongs to the admin — a refresh restores the
+    // real session even if the saved access token expired meanwhile.
+    const data = await refreshSession()
+    setUser(data ? (data.user as AuthUserFull) : null)
   }, [])
 
   const isTrialing = user?.planStatus === 'trialing'
@@ -95,6 +124,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         plan: (user?.plan as Plan) ?? null,
         isTrialing,
         trialDaysLeft,
+        isImpersonating: !!adminSession,
+        impersonate,
+        stopImpersonation,
       }}
     >
       {children}

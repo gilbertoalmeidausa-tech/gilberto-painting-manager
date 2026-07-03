@@ -163,7 +163,7 @@ authRoutes.post('/login', zValidator('json', loginSchema), async (c) => {
   const refreshExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
   await db
     .update(users)
-    .set({ refreshToken, refreshTokenExpiresAt: refreshExpiry })
+    .set({ refreshToken, refreshTokenExpiresAt: refreshExpiry, lastLoginAt: new Date() })
     .where(eq(users.id, user.id))
 
   setCookie(c, 'refresh_token', refreshToken, REFRESH_COOKIE_OPTIONS)
@@ -248,7 +248,7 @@ authRoutes.post('/refresh', async (c) => {
   const refreshExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
   await db
     .update(users)
-    .set({ refreshToken: newRefreshToken, refreshTokenExpiresAt: refreshExpiry })
+    .set({ refreshToken: newRefreshToken, refreshTokenExpiresAt: refreshExpiry, lastLoginAt: new Date() })
     .where(eq(users.id, user.id))
 
   setCookie(c, 'refresh_token', newRefreshToken, REFRESH_COOKIE_OPTIONS)

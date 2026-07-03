@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import {
   ShieldCheck, Users, Building2, TimerReset, BadgeCheck, AlertTriangle,
-  XCircle, DollarSign, KeyRound, Ban, CheckCircle2, Copy, Check,
+  XCircle, DollarSign, KeyRound, Ban, CheckCircle2, Copy, Check, Eye,
 } from 'lucide-react'
 import { apiFetch } from '../../lib/api'
 import { formatCents, formatDate } from '../../lib/formatters'
@@ -40,7 +40,7 @@ interface AdminOrg {
   currentPeriodEndsAt: string | null
   hasStripeCustomer: boolean
   createdAt: string
-  owner: { id: string; name: string; email: string; isActive: boolean } | null
+  owner: { id: string; name: string; email: string; isActive: boolean; lastLoginAt: string | null } | null
   company: { companyName: string; phone: string; email: string; city: string; state: string } | null
   counts: { proposals: number; contracts: number; invoices: number; clients: number; projects: number; members: number }
 }
@@ -113,7 +113,7 @@ function TempPasswordModal({ result, onClose }: {
 }
 
 function AdminPage() {
-  const { user, isLoading: authLoading } = useAuth()
+  const { user, isLoading: authLoading, impersonate } = useAuth()
   const navigate = useNavigate()
   const qc = useQueryClient()
 
@@ -176,6 +176,18 @@ function AdminPage() {
         `/api/superadmin/users/${userId}/reset-password`,
         { method: 'POST' },
       ),
+  })
+
+  const impersonateMutation = useMutation({
+    mutationFn: (orgId: string) =>
+      apiFetch<{ data: Parameters<typeof impersonate>[0] }>(
+        `/api/superadmin/organizations/${orgId}/impersonate`,
+        { method: 'POST' },
+      ),
+    onSuccess: (res) => {
+      impersonate(res.data)
+      navigate({ to: '/dashboard' })
+    },
   })
 
   if (authLoading || !user?.isSuperAdmin) return null
@@ -258,6 +270,7 @@ function AdminPage() {
                   <th className="text-left px-4 py-3 font-medium text-gray-500">Status</th>
                   <th className="text-center px-4 py-3 font-medium text-gray-500" title="Proposals / Contracts / Invoices">P / C / I</th>
                   <th className="text-left px-4 py-3 font-medium text-gray-500">Signed up</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-500">Last access</th>
                   <th className="px-4 py-3" />
                 </tr>
               </thead>
@@ -299,8 +312,21 @@ function AdminPage() {
                       {org.counts.proposals} / {org.counts.contracts} / {org.counts.invoices}
                     </td>
                     <td className="px-4 py-3 text-gray-500">{formatDate(org.createdAt)}</td>
+                    <td className="px-4 py-3 text-gray-500">
+                      {org.owner?.lastLoginAt ? formatDate(org.owner.lastLoginAt) : <span className="text-gray-300">never</span>}
+                    </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
+                        {org.owner && org.isActive && (
+                          <button
+                            onClick={() => {
+                              if (confirm(`View the app as ${org.owner!.name} (${org.name})? This is logged for auditing.`))
+                                impersonateMutation.mutate(org.id)
+                            }}
+                            className="rounded p-1.5 text-gray-400 hover:text-brand-600 hover:bg-brand-50"
+                            title="View as customer (support)"
+                          ><Eye className="h-4 w-4" /></button>
+                        )}
                         {org.owner && (
                           <button
                             onClick={() => {
