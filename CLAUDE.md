@@ -62,7 +62,7 @@ Every resource table has `organization_id`. The JWT payload includes `{ sub, org
 - Logout invalidates refresh token in DB
 
 ### File Uploads
-Photos stored at `server/uploads/{orgId}/{projectId}/{uuid}.{ext}`. Only the relative path is in the DB. Served via authenticated `/files/` endpoint. Swap `server/src/lib/storage.ts` to migrate to S3/Supabase later.
+Photos stored at `server/uploads/{orgId}/{projectId}/{uuid}.{ext}`. Only the relative path is in the DB. Served via authenticated `GET /api/photos/file/:orgId/:projectId/:filename`. Swap `server/src/lib/storage.ts` to migrate to S3/Supabase later.
 
 ### API Response Shape
 ```typescript
@@ -75,14 +75,14 @@ Photos stored at `server/uploads/{orgId}/{projectId}/{uuid}.{ext}`. Only the rel
 Zod schemas in `shared/src/schemas/` are the single source of truth. Both server validators and client form schemas import from `@painting/shared`.
 
 ### PDF Documents
-Proposals, contracts, and invoices each have an `@react-pdf/renderer` template in `client/src/lib/pdf/`. Preview route: `/proposals/:id/preview`. Download via `<PDFDownloadLink>`.
+Proposals, contracts, and invoices each have an `@react-pdf/renderer` template in `client/src/lib/pdf/`. No dedicated preview route — `<PDFDownloadLink>` is embedded directly on each resource's detail page (e.g. `client/src/routes/_app/proposals/$proposalId.tsx`).
 
 ## Key Conventions
 
 - `organization_id` — never `tenant_id`, never `user_id` alone on resource tables
 - Proposal and Contract are **separate modules** — never merge them
-- Audit log every write: `createAuditLog(db, { orgId, userId, action, resourceType, resourceId, diff })`
-- Plan limits checked before writes: `enforceLimit(plan, 'clients', currentCount)`
+- Audit log every write: `createAuditLog({ orgId, userId, action, resourceType, resourceId, before, after, ipAddress })` (`server/src/lib/audit.ts`)
+- Plan limits enforced via middleware: `enforcePlanLimit('clients' | 'projects' | 'members')` on the route, reads `orgId`/`plan` from Hono context itself (`server/src/middleware/planLimits.ts`)
 - No stack traces in production error responses
 - `bcryptjs` not `bcrypt` (no native module compile issues)
 - drizzle migrations folder: `server/drizzle/`
@@ -90,7 +90,11 @@ Proposals, contracts, and invoices each have an `@react-pdf/renderer` template i
 
 ## Environment
 
-Copy `.env.example` → `.env` at project root. Server loads it via `dotenv` with `path: '../.env'`.
+Copy `.env.example` → `.env` at project root. Server loads it via `dotenv` from `server/src/env.ts`, resolved relative to that file (`resolve(__dirname, '../../.env')`) — i.e. the repo-root `.env`.
+
+## Deployment
+
+This repo is deployed on Railway (`railway.toml`, Dockerfile build). Container start command runs pending Drizzle migrations before booting the server (`Dockerfile` `CMD`). Verify current deployment status and the live public domain with `railway status` or the Railway Dashboard — public domains may change over time and should not be treated as permanent project configuration.
 
 ## Git Manager Protocol (Claude Code role)
 
