@@ -47,6 +47,39 @@ export async function refreshSession(): Promise<LoginResponse['data'] | null> {
   }
 }
 
+export async function changePassword(payload: {
+  currentPassword: string
+  newPassword: string
+  confirmPassword: string
+}): Promise<void> {
+  const res = await apiFetch<{ data: { success: boolean; accessToken: string } }>(
+    '/api/auth/change-password',
+    { method: 'POST', body: JSON.stringify(payload) },
+  )
+  // Session is kept alive with a fresh access token.
+  if (res.data.accessToken) setAccessToken(res.data.accessToken)
+}
+
+export async function forgotPassword(email: string): Promise<void> {
+  await apiFetch('/api/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+    skipAuth: true,
+  })
+}
+
+export async function resetPassword(payload: {
+  token: string
+  newPassword: string
+  confirmPassword: string
+}): Promise<void> {
+  await apiFetch('/api/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    skipAuth: true,
+  })
+}
+
 export async function logout(): Promise<void> {
   try {
     await apiFetch('/api/auth/logout', { method: 'POST' })

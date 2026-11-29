@@ -1,12 +1,13 @@
 import { Hono } from 'hono'
 import { zValidator } from '@hono/zod-validator'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, isNull } from 'drizzle-orm'
 import { db } from '../db'
 import {
   users,
   organizations,
   organizationMembers,
   organizationSettings,
+  passwordResetTokens,
 } from '../db/schema'
 import {
   hashPassword,
@@ -18,10 +19,18 @@ import {
 } from '../lib/auth'
 import { authGuard } from '../middleware/auth'
 import { isSuperAdminEmail } from '../middleware/superadmin'
-import { registerSchema, loginSchema } from '@painting/shared'
+import {
+  registerSchema,
+  loginSchema,
+  changePasswordSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+} from '@painting/shared'
 import { generateSlug } from '../lib/slug'
+import { sendPasswordResetEmail } from '../lib/email'
 import { env } from '../env'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { randomBytes, createHash } from 'crypto'
 
 const authRoutes = new Hono()
 
@@ -325,5 +334,143 @@ authRoutes.get('/me', authGuard, async (c) => {
     },
   })
 })
+
+// ─── Change password (authenticated) ──────────────────────────────────────────
+
+authRoutes.post(
+  '/change-password',
+  authGuard,
+  zValidator('json', changePasswordSchema),
+  async (c) => {
+    const userId = c.get('userId' as never) as string
+    const { currentPassword, newPassword } = c.req.valid('json')
+
+    const user = await db.query.users.findFirst({ where: eq(users.id, userId) })
+    if (!user) return c.json({ error: 'Unauthorized' }, 401)
+
+    const valid = await verifyPassword(currentPassword, user.passwordHash)
+    if (!valid) return c.json({ error: 'Current password is incorrect' }, 400)
+
+    const membership = await db.query.organizationMembers.findFirst({
+      where: and(
+        eq(organizationMembers.userId, user.id),
+        eq(organizationMembers.isActive, true),
+      ),
+      with: { organization: true },
+      orderBy: (t, { desc }) => [desc(t.createdAt)],
+    })
+    if (!membership) {
+      return c.json({ error: 'No organization found for this account' }, 403)
+    }
+
+    const newHash = await hashPassword(newPassword)
+
+    // Rotate the refresh token: other devices are logged out (single active
+    // token per user), while THIS session stays alive with a fresh token pair.
+    const tokenPayload = {
+      sub: user.id,
+      orgId: membership.organization.id,
+      role: membership.role,
+      plan: membership.organization.plan,
+    }
+    const accessToken = await signAccessToken(tokenPayload)
+    const refreshToken = await signRefreshToken(tokenPayload)
+    const refreshExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+
+    await db
+      .update(users)
+      .set({
+        passwordHash: newHash,
+        refreshToken,
+        refreshTokenExpiresAt: refreshExpiry,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, user.id))
+
+    setCookie(c, 'refresh_token', refreshToken, REFRESH_COOKIE_OPTIONS)
+    return c.json({ data: { success: true, accessToken } })
+  },
+)
+
+// ─── Forgot password (request reset email) ─────────────────────────────────────
+
+authRoutes.post(
+  '/forgot-password',
+  zValidator('json', forgotPasswordSchema),
+  async (c) => {
+    const { email } = c.req.valid('json')
+
+    const user = await db.query.users.findFirst({ where: eq(users.email, email) })
+
+    // Always respond identically to prevent account enumeration.
+    if (user) {
+      const rawToken = randomBytes(32).toString('hex')
+      const tokenHash = createHash('sha256').update(rawToken).digest('hex')
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000) // 1 hour
+
+      await db.insert(passwordResetTokens).values({
+        userId: user.id,
+        tokenHash,
+        expiresAt,
+      })
+
+      const base = (env.APP_URL || '').replace(/\/$/, '')
+      const resetUrl = `${base}/reset-password?token=${rawToken}`
+      await sendPasswordResetEmail(user.email, user.name, resetUrl)
+    }
+
+    return c.json({ data: { success: true } })
+  },
+)
+
+// ─── Reset password (consume token) ────────────────────────────────────────────
+
+authRoutes.post(
+  '/reset-password',
+  zValidator('json', resetPasswordSchema),
+  async (c) => {
+    const { token, newPassword } = c.req.valid('json')
+    const tokenHash = createHash('sha256').update(token).digest('hex')
+
+    const record = await db.query.passwordResetTokens.findFirst({
+      where: eq(passwordResetTokens.tokenHash, tokenHash),
+    })
+
+    if (!record || record.usedAt || record.expiresAt.getTime() < Date.now()) {
+      return c.json(
+        { error: 'This reset link is invalid or has expired. Please request a new one.' },
+        400,
+      )
+    }
+
+    const newHash = await hashPassword(newPassword)
+
+    await db.transaction(async (tx) => {
+      // Set the new password and log out all existing sessions.
+      await tx
+        .update(users)
+        .set({
+          passwordHash: newHash,
+          refreshToken: null,
+          refreshTokenExpiresAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, record.userId))
+
+      // Consume this token and invalidate any other outstanding ones.
+      await tx
+        .update(passwordResetTokens)
+        .set({ usedAt: new Date() })
+        .where(
+          and(
+            eq(passwordResetTokens.userId, record.userId),
+            isNull(passwordResetTokens.usedAt),
+          ),
+        )
+    })
+
+    return c.json({ data: { success: true } })
+  },
+)
 
 export { authRoutes }

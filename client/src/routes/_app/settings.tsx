@@ -4,8 +4,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { apiFetch } from '../../lib/api'
+import { apiFetch, ApiError } from '../../lib/api'
 import { PageSpinner, Spinner } from '../../components/Spinner'
+import { PasswordInput } from '../../components/PasswordInput'
+import { changePassword } from '../../lib/auth'
+import { changePasswordSchema, type ChangePasswordInput } from '@painting/shared'
 
 export const Route = createFileRoute('/_app/settings')({
   component: SettingsPage,
@@ -144,6 +147,94 @@ function LogoSection({ logoPath, qc }: { logoPath: string | null; qc: ReturnType
   )
 }
 
+function ChangePasswordSection() {
+  const [serverError, setServerError] = useState('')
+  const [success, setSuccess] = useState(false)
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<ChangePasswordInput>({ resolver: zodResolver(changePasswordSchema) })
+
+  async function onSubmit(values: ChangePasswordInput) {
+    setServerError('')
+    setSuccess(false)
+    try {
+      await changePassword(values)
+      setSuccess(true)
+      reset({ currentPassword: '', newPassword: '', confirmPassword: '' })
+    } catch (err) {
+      setServerError(
+        err instanceof ApiError ? err.message : 'Could not change password. Please try again.',
+      )
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit(onSubmit)} className="card p-6 space-y-4">
+      <div>
+        <h2 className="font-semibold text-gray-900">Change Password</h2>
+        <p className="text-sm text-gray-500 mt-0.5">Update the password you use to sign in.</p>
+      </div>
+
+      {success && (
+        <div className="rounded-lg bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-700">
+          Password changed successfully. Use your new password the next time you sign in.
+        </div>
+      )}
+      {serverError && (
+        <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+          {serverError}
+        </div>
+      )}
+
+      <div>
+        <label className="label">Current password</label>
+        <PasswordInput
+          {...register('currentPassword')}
+          autoComplete="current-password"
+          placeholder="••••••••"
+        />
+        {errors.currentPassword && (
+          <p className="mt-1 text-xs text-red-600">{errors.currentPassword.message}</p>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="label">New password</label>
+          <PasswordInput
+            {...register('newPassword')}
+            autoComplete="new-password"
+            placeholder="••••••••"
+          />
+          {errors.newPassword && (
+            <p className="mt-1 text-xs text-red-600">{errors.newPassword.message}</p>
+          )}
+        </div>
+        <div>
+          <label className="label">Confirm new password</label>
+          <PasswordInput
+            {...register('confirmPassword')}
+            autoComplete="new-password"
+            placeholder="••••••••"
+          />
+          {errors.confirmPassword && (
+            <p className="mt-1 text-xs text-red-600">{errors.confirmPassword.message}</p>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <button type="submit" disabled={isSubmitting} className="btn-primary">
+          {isSubmitting ? <Spinner size="sm" /> : 'Change Password'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
 function SettingsPage() {
   const qc = useQueryClient()
 
@@ -187,24 +278,24 @@ function SettingsPage() {
   if (isLoading) return <PageSpinner />
 
   return (
-    <form onSubmit={handleSubmit((data) => saveMutation.mutate(data))}>
-      <div className="p-6 max-w-3xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
-            <p className="text-sm text-gray-500 mt-1">Company information and defaults</p>
-          </div>
-          <button type="submit" disabled={isSubmitting || !isDirty} className="btn-primary">
-            {isSubmitting ? <Spinner size="sm" /> : 'Save Changes'}
-          </button>
+    <div className="p-6 max-w-3xl mx-auto space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
+          <p className="text-sm text-gray-500 mt-1">Company information and defaults</p>
         </div>
+        <button form="settings-form" type="submit" disabled={isSubmitting || !isDirty} className="btn-primary">
+          {isSubmitting ? <Spinner size="sm" /> : 'Save Changes'}
+        </button>
+      </div>
 
-        {saveMutation.isSuccess && (
-          <div className="rounded-lg bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-700">
-            Settings saved successfully.
-          </div>
-        )}
+      {saveMutation.isSuccess && (
+        <div className="rounded-lg bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-700">
+          Settings saved successfully.
+        </div>
+      )}
 
+      <form id="settings-form" onSubmit={handleSubmit((data) => saveMutation.mutate(data))} className="space-y-6">
         {/* Company Logo */}
         <LogoSection logoPath={settings?.logoPath ?? null} qc={qc} />
 
@@ -276,7 +367,10 @@ function SettingsPage() {
             placeholder="Enter your standard terms and conditions..."
           />
         </div>
-      </div>
-    </form>
+      </form>
+
+      {/* Account security */}
+      <ChangePasswordSection />
+    </div>
   )
 }
