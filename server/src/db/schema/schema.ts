@@ -131,6 +131,26 @@ export const organizationMembers = pgTable(
 )
 
 // Pending invitations (before the invitee registers/accepts)
+// ─── Password reset tokens ──────────────────────────────────────────────────
+// Only the SHA-256 hash of the token is stored; the raw token lives only in the
+// emailed link. Single-use (usedAt) and short-lived (expiresAt).
+export const passwordResetTokens = pgTable(
+  'password_reset_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at').notNull(),
+    usedAt: timestamp('used_at'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => ({
+    userIdx: index('prt_user_idx').on(t.userId),
+  }),
+)
+
 export const invitations = pgTable('invitations', {
   id: uuid('id').primaryKey().defaultRandom(),
   organizationId: uuid('organization_id')

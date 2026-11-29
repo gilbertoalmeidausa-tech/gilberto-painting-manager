@@ -84,7 +84,15 @@ function LoginPage() {
           </div>
 
           <div>
-            <label className="label">Password</label>
+            <div className="flex items-center justify-between">
+              <label className="label">Password</label>
+              <Link
+                to="/forgot-password"
+                className="text-xs text-brand-600 font-medium hover:underline"
+              >
+                Forgot password?
+              </Link>
+            </div>
             <input
               {...register('password')}
               type="password"
